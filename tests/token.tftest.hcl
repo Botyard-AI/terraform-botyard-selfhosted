@@ -2,6 +2,7 @@
 
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
+mock_provider "botyard" {}
 
 variables {
   chart_version     = "2.0.335"
@@ -37,8 +38,8 @@ run "token_in_module_secret" {
   }
 
   assert {
-    condition     = output.workload_identity == null
-    error_message = "workload_identity output must be null in token mode."
+    condition     = output.workload_identity == null && output.bot_id == null && length(botyard_bot_workload_identity.this) == 0
+    error_message = "Token mode must register no workload identity."
   }
 }
 

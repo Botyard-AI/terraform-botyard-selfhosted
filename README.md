@@ -4,7 +4,7 @@ Terraform module that runs a [Botyard](https://botyard.io) self-hosted bot runti
 
 A self-hosted bot keeps its tools, files and commands on your infrastructure. The runtime connects out to Botyard over HTTPS and WSS and listens on no port, so it needs no Service, Ingress or inbound firewall rule.
 
-> **Status: pre-release.** Nothing has been published to the Terraform Registry yet. Workload identity, the default enrollment method, needs a chart newer than 2.0.335 and the Botyard provider's 1.0 line. Neither has been released yet. Token enrollment works today on chart 2.0.335.
+> **Status: pre-release.** Nothing has been published to the Terraform Registry yet. Workload identity, the default enrollment method, needs a chart newer than 2.0.335 and a Botyard provider release with `botyard_bot_workload_identity` ([provider PR #73](https://github.com/Botyard-AI/terraform-provider-botyard/pull/73)). Neither has been released yet: the Registry's latest provider is 0.9.0. Until then the module declares the Botyard provider with no version constraint, and a lower bound is added before the first tag. Token enrollment works today on chart 2.0.335.
 
 ## Usage
 
@@ -14,7 +14,7 @@ module "runtime" {
   # version = "..." (once published)
 
   chart_version   = "2.0.336"
-  bot_id          = botyard_bot_workload_identity.this.bot_id
+  bot_slug        = botyard_bot.this.slug
   oidc_issuer_url = data.aws_eks_cluster.this.identity[0].oidc[0].issuer
 
   host_policy = {
@@ -25,27 +25,15 @@ module "runtime" {
 
   network_policy = { enabled = true }
 }
-
-resource "botyard_bot_workload_identity" "this" {
-  bot_slug = botyard_bot.this.slug
-  issuer   = module.runtime.workload_identity.issuer
-  subject  = module.runtime.workload_identity.subject
-  audience = module.runtime.workload_identity.audience
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
 ```
 
 [`examples/eks`](examples/eks) is a complete configuration for an existing EKS cluster. It creates the bot (`botyard_bot`, self-hosted and Botyard-native, with the host policy it requests), registers its workload identity, and installs the runtime with this module.
 
-The module needs only the `helm` and `kubernetes` providers. It deliberately does not manage the bot or its identity:
+The module uses the `helm`, `kubernetes` and `botyard` providers. It does not manage the bot itself: pass the slug of a bot you manage elsewhere. In workload-identity mode it registers the runtime's identity on that bot with `botyard_bot_workload_identity` and installs the chart after the registration, so the bot's ID comes from Botyard rather than from an input.
 
-- it works with any Botyard provider version, and with bots managed elsewhere;
-- the `botyard_bot_workload_identity` resource, with `create_before_destroy`, stays in your configuration, next to the bot it belongs to.
-
-The module computes `workload_identity` from its inputs alone, so passing the identity's `bot_id` back in creates no dependency cycle. It also orders the install after the registration.
+- The identity resource has `create_before_destroy` set. A change to the namespace, service account, issuer or audience replaces it, and the new identity is registered before the old one is removed, so the runtime is never left without one. Terraform does not let a caller set `lifecycle` on a module's resources, which is why the module sets it.
+- Configure the Botyard provider with a **user's Owner** API key. Botyard refuses bot keys for workload identities.
+- In token mode the module creates no Botyard resources. The Botyard provider still has to be configured, though: today it refuses to start without `BOTYARD_API_KEY` and `BOTYARD_ORG_ID` (or `api_key` and `org_id`), even when no Botyard resource is planned.
 
 ## Enrollment
 
@@ -53,8 +41,8 @@ The module computes `workload_identity` from its inputs alone, so passing the id
 | --- | --- | --- |
 | Credential | The pod's projected service-account token (audience `botyard`, 10-minute lifetime, rotated by the kubelet) | A single-use enrollment token, minted on the bot's page |
 | Secret material | None | The token (spent on first start), then a device key on the state volume |
-| What you register | `issuer`, `subject`, `audience` from the `workload_identity` output, with `botyard_bot_workload_identity` | Nothing; the runtime enrolls itself |
-| Inputs | `bot_id`, `oidc_issuer_url` | `enrollment_token` (sensitive) or `enrollment_token_secret_name` |
+| What you register | Nothing; the module registers the identity with `botyard_bot_workload_identity` | Nothing; the runtime enrolls itself |
+| Inputs | `bot_slug`, `oidc_issuer_url` | `enrollment_token` (sensitive) or `enrollment_token_secret_name` |
 | Chart | Newer than 2.0.335 | Any |
 | Privilege modes | `locked`, `sudo` | All |
 
@@ -146,7 +134,7 @@ Botyard's own EKS dogfood stack installs the runtime by hand. Here is how each m
 | `kubectl create namespace botyard` | `create_namespace`, with Pod Security labels for the privilege mode |
 | Mint an enrollment token, then pipe it into `kubectl create secret generic botyard-enrollment` | No token with workload identity; or `enrollment_token` / `enrollment_token_secret_name` |
 | `helm install … --version X.Y.Z --set enrollment.existingSecret=… --set image.digest=… --set networkPolicy.enabled=true` | `helm_release`, with typed, validated inputs |
-| Check the subject `helm install` prints and register it on the bot | The `workload_identity` output, fed to `botyard_bot_workload_identity` |
+| Check the subject `helm install` prints and register it on the bot | Registered by the module with `botyard_bot_workload_identity`; see the `workload_identity` output |
 | `kubectl logs` and `kubectl get pvc` checks | The `status_commands` output |
 
 The cluster itself, its EBS encryption-by-default and its storage classes stay with you. The module installs into an existing cluster.
@@ -170,6 +158,7 @@ The cluster itself, its EBS encryption-by-default and its storage classes stay w
 
 | Name | Version |
 | ---- | ------- |
+| <a name="provider_botyard"></a> [botyard](#provider\_botyard) | n/a |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | >= 3.0.0, < 4.0.0 |
 | <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | >= 2.36.0, < 4.0.0 |
 
@@ -181,6 +170,7 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
+| [botyard_bot_workload_identity.this](https://registry.terraform.io/providers/botyard-ai/botyard/latest/docs/resources/bot_workload_identity) | resource |
 | [helm_release.this](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubernetes_config_map_v1.extra_ca](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/config_map_v1) | resource |
 | [kubernetes_namespace_v1.this](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/namespace_v1) | resource |
@@ -192,12 +182,12 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_chart_version"></a> [chart\_version](#input\_chart\_version) | Exact version of the `botyard-runtime-selfhosted` chart to install, for example `2.0.335`. Every runtime release publishes the chart and both images at the same version. Verify it with cosign before you pin it (see the README). Workload identity needs a chart newer than 2.0.335. | `string` | n/a | yes |
 | <a name="input_affinity"></a> [affinity](#input\_affinity) | Pod affinity, passed to the chart verbatim in Kubernetes field names (for example `{ nodeAffinity = { ... } }`). | `any` | `{}` | no |
-| <a name="input_bot_id"></a> [bot\_id](#input\_bot\_id) | The bot's id (a UUID, for example `botyard_bot.this.id`). Required with workload identity, where the runtime sends it with every token exchange. | `string` | `null` | no |
+| <a name="input_bot_slug"></a> [bot\_slug](#input\_bot\_slug) | Slug of the self-hosted Botyard-native bot (for example `botyard_bot.this.slug`). Required with workload identity: the module registers the runtime's service account on this bot with `botyard_bot_workload_identity`. Not used with token enrollment. | `string` | `null` | no |
 | <a name="input_chart_repository"></a> [chart\_repository](#input\_chart\_repository) | Helm repository that serves the chart. The default is Botyard's public OCI registry on GHCR. Point it at a mirror (for example ECR) after copying the chart and its cosign signature there. | `string` | `"oci://ghcr.io/botyard-ai/charts"` | no |
 | <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | Create the namespace. When false, the namespace must already exist and its Pod Security admission level must allow the chosen `privilege` mode (restricted, baseline or privileged). | `bool` | `true` | no |
 | <a name="input_dedicated_nodes"></a> [dedicated\_nodes](#input\_dedicated\_nodes) | Acknowledge that `node_selector`, `tolerations` and `affinity` pin the pod to nodes that run nothing else. Required for `privilege = "privileged"` without `runtime_class_name`. | `bool` | `false` | no |
 | <a name="input_device_label"></a> [device\_label](#input\_device\_label) | How the device appears in Botyard, with `enrollment_method = "token"`. Defaults to the pod name. | `string` | `null` | no |
-| <a name="input_enrollment_method"></a> [enrollment\_method](#input\_enrollment\_method) | How the runtime authenticates as the bot:<br/>- `workload_identity` (default): with the pod's projected Kubernetes service-account token. Nothing secret is minted or stored. Register the module's `workload_identity` output on the bot with `botyard_bot_workload_identity`. Needs `bot_id`, a public cluster OIDC issuer (EKS, GKE and AKS issuers are public even for private clusters) and a chart newer than 2.0.335.<br/>- `token`: with a single-use enrollment token, from `enrollment_token` or an existing Secret (`enrollment_token_secret_name`). The token is spent on first start and the device key then lives on the state volume.<br/>A bot uses one or the other, never both: Botyard refuses a workload identity on a bot that has an enrolled device. | `string` | `"workload_identity"` | no |
+| <a name="input_enrollment_method"></a> [enrollment\_method](#input\_enrollment\_method) | How the runtime authenticates as the bot:<br/>- `workload_identity` (default): with the pod's projected Kubernetes service-account token. Nothing secret is minted or stored. The module registers the runtime's service account on the bot with `botyard_bot_workload_identity`, so the Botyard provider must be configured with a user's Owner key. Needs `bot_slug`, `oidc_issuer_url` (the cluster's OIDC issuer, which must be public; EKS, GKE and AKS issuers are public even for private clusters) and a chart newer than 2.0.335.<br/>- `token`: with a single-use enrollment token, from `enrollment_token` or an existing Secret (`enrollment_token_secret_name`). The token is spent on first start and the device key then lives on the state volume.<br/>A bot uses one or the other, never both: Botyard refuses a workload identity on a bot that has an enrolled device. | `string` | `"workload_identity"` | no |
 | <a name="input_enrollment_token"></a> [enrollment\_token](#input\_enrollment\_token) | Single-use enrollment token, for `enrollment_method = "token"`. The module stores it in a Kubernetes Secret, not in the Helm release. It is spent on first start and inert afterwards, but it is still kept in Terraform state: prefer `enrollment_token_secret_name` with a Secret created outside Terraform (for example by an external secret store). | `string` | `null` | no |
 | <a name="input_enrollment_token_secret_key"></a> [enrollment\_token\_secret\_key](#input\_enrollment\_token\_secret\_key) | Key inside `enrollment_token_secret_name` that holds the token. | `string` | `"token"` | no |
 | <a name="input_enrollment_token_secret_name"></a> [enrollment\_token\_secret\_name](#input\_enrollment\_token\_secret\_name) | Name of an existing Secret in the namespace that holds the enrollment token, for `enrollment_method = "token"`. Mutually exclusive with `enrollment_token`. | `string` | `null` | no |
@@ -218,7 +208,7 @@ No modules.
 | <a name="input_network_policy"></a> [network\_policy](#input\_network\_policy) | Egress-only NetworkPolicy: DNS plus TCP 443 (to `egress_cidrs`, or anywhere when empty), plus `extra_egress_ports` such as your proxy's port. It allows no ingress. It filters by IP, not hostname, and only works if your CNI enforces NetworkPolicy (on EKS, enable it in the VPC CNI). | <pre>object({<br/>    enabled      = optional(bool, false)<br/>    egress_cidrs = optional(list(string), [])<br/>    extra_egress_ports = optional(list(object({<br/>      port     = number<br/>      protocol = optional(string, "TCP")<br/>    })), [])<br/>  })</pre> | `{}` | no |
 | <a name="input_no_proxy"></a> [no\_proxy](#input\_no\_proxy) | `NO_PROXY`: comma-separated domains, `.suffix`es, IPs, CIDRs or `*`, dialled directly. Must not cover `botyard.io` when direct egress is blocked. | `string` | `""` | no |
 | <a name="input_node_selector"></a> [node\_selector](#input\_node\_selector) | Node labels the pod must run on. | `map(string)` | `{}` | no |
-| <a name="input_oidc_issuer_url"></a> [oidc\_issuer\_url](#input\_oidc\_issuer\_url) | The cluster's OIDC issuer URL, passed through to the `workload_identity` output so it can feed `botyard_bot_workload_identity.issuer` unchanged. On EKS: `data.aws_eks_cluster.this.identity[0].oidc[0].issuer`. Botyard compares it exactly against the token's `iss` claim, so do not add or strip a trailing slash. Not used by the chart. | `string` | `null` | no |
+| <a name="input_oidc_issuer_url"></a> [oidc\_issuer\_url](#input\_oidc\_issuer\_url) | The cluster's OIDC issuer URL, registered unchanged as the identity's `issuer`. Required with workload identity. On EKS: `data.aws_eks_cluster.this.identity[0].oidc[0].issuer`. Botyard compares it exactly against the token's `iss` claim, so do not add or strip a trailing slash. Not used by the chart. | `string` | `null` | no |
 | <a name="input_pod_annotations"></a> [pod\_annotations](#input\_pod\_annotations) | Extra pod annotations. | `map(string)` | `{}` | no |
 | <a name="input_pod_labels"></a> [pod\_labels](#input\_pod\_labels) | Extra pod labels. The chart refuses keys it sets itself (`app.kubernetes.io/*`, `helm.sh/chart`). | `map(string)` | `{}` | no |
 | <a name="input_priority_class_name"></a> [priority\_class\_name](#input\_priority\_class\_name) | PriorityClass for the pod. | `string` | `null` | no |
@@ -244,6 +234,7 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_bot_id"></a> [bot\_id](#output\_bot\_id) | The bot's id, as the registered identity reports it and the chart receives it. Null in token mode. |
 | <a name="output_chart_values"></a> [chart\_values](#output\_chart\_values) | The chart values the module sets, as YAML (without `extra_values`). Holds no secret: the enrollment token is never a Helm value. Useful to reproduce the render: `terraform output -raw chart_values | helm template <release> <chart> -f -`. |
 | <a name="output_chart_version"></a> [chart\_version](#output\_chart\_version) | Installed chart version. |
 | <a name="output_egress_checklist"></a> [egress\_checklist](#output\_egress\_checklist) | Outbound destinations the runtime needs, for firewall and proxy allowlists. All are HTTPS on TCP 443; DNS is needed too. `ghcr.io` is listed only when the chart or an image is pulled from it. |
@@ -256,7 +247,8 @@ No modules.
 | <a name="output_state_volume_claim_name"></a> [state\_volume\_claim\_name](#output\_state\_volume\_claim\_name) | PVC that holds the bot's state (and in token mode its device key). Back it up; deleting it loses the device. |
 | <a name="output_statefulset_name"></a> [statefulset\_name](#output\_statefulset\_name) | Name of the runtime's StatefulSet. |
 | <a name="output_status_commands"></a> [status\_commands](#output\_status\_commands) | kubectl commands to check the runtime after apply. |
-| <a name="output_workload_identity"></a> [workload\_identity](#output\_workload\_identity) | With workload identity: the `issuer`, `subject` and `audience` to register on the bot, field for field, with `botyard_bot_workload_identity`. Null in token mode. Computed from inputs only, so it is known at plan time and creates no dependency on the release. |
+| <a name="output_workload_identity"></a> [workload\_identity](#output\_workload\_identity) | With workload identity: the `issuer`, `subject` and `audience` the module registered on the bot, which the pod's projected token presents. Null in token mode. |
+| <a name="output_workload_identity_id"></a> [workload\_identity\_id](#output\_workload\_identity\_id) | Id of the registered `botyard_bot_workload_identity`. Null in token mode. |
 <!-- END_TF_DOCS -->
 
 ## License

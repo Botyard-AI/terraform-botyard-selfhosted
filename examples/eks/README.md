@@ -3,8 +3,7 @@
 This example runs a Botyard bot's runtime on an existing EKS cluster, enrolled with workload identity. It creates:
 
 - `botyard_bot`: a self-hosted, Botyard-native bot that requests a host policy;
-- `botyard_bot_workload_identity`: the runtime's service account, registered as the bot's identity, with `create_before_destroy`;
-- the module: the namespace (Pod Security `restricted`) and the chart release, which runs locked, with host-tool audit on and an egress-only NetworkPolicy.
+- the module: the runtime's workload identity on that bot (`botyard_bot_workload_identity`, with `create_before_destroy`), the namespace (Pod Security `restricted`) and the chart release, which runs locked, with host-tool audit on and an egress-only NetworkPolicy.
 
 ## Requirements
 
@@ -16,7 +15,7 @@ This example runs a Botyard bot's runtime on an existing EKS cluster, enrolled w
 - `BOTYARD_API_KEY` and `BOTYARD_ORG_ID` in the environment. The key must be:
   - a **user's Owner** key, because Botyard refuses bot keys for workload identities;
   - from an organization on Botyard's self-hosted allowlist.
-- The Botyard provider 1.0 line (`botyard_bot_workload_identity`). **Not released yet:** until it is, `terraform init` cannot resolve `~> 1.0` from the Registry.
+- A Botyard provider release with `botyard_bot_workload_identity` and `native_config.host_policy`. **Not released yet:** the Registry's latest is 0.9.0, which has neither, so `terraform init` resolves a provider this example cannot use. Until the release, build the provider from source and point Terraform at it with a `filesystem_mirror` (CI does this; see `.github/workflows/ci.yml`).
 - A chart newer than 2.0.335. **Not released yet:** 2.0.335 is the latest published chart and has no workload identity.
 
 ## Usage

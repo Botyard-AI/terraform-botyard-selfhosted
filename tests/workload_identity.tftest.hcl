@@ -1,17 +1,29 @@
-# Workload identity, the default enrollment method. Mocked providers, plan only:
-# nothing here talks to a cluster.
+# Workload identity, the default enrollment method. Mocked providers: nothing
+# here talks to a cluster or to Botyard. The bot's ID is computed by
+# botyard_bot_workload_identity, so runs that read the chart values apply
+# against the mocks (Terraform 1.9 applies override values at apply only).
 
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
 
+mock_provider "botyard" {
+  override_resource {
+    target = botyard_bot_workload_identity.this
+    values = {
+      id     = "9b1d2c3e-4f50-4a6b-8c7d-8e9f0a1b2c3d"
+      bot_id = "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90"
+    }
+  }
+}
+
 variables {
   chart_version   = "2.0.336"
-  bot_id          = "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90"
+  bot_slug        = "eks-runtime"
   oidc_issuer_url = "https://oidc.eks.eu-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
 }
 
 run "defaults" {
-  command = plan
+  command = apply
 
   assert {
     condition     = yamldecode(helm_release.this.values[1]).workloadIdentity == { enabled = true, botId = "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90", audience = "botyard" }
@@ -71,10 +83,24 @@ run "defaults" {
     condition     = output.pod_name == "botyard-runtime-0" && output.state_volume_claim_name == "state-botyard-runtime-0"
     error_message = "Derived names are wrong."
   }
+
+  assert {
+    condition = length(botyard_bot_workload_identity.this) == 1 && botyard_bot_workload_identity.this[0].bot_slug == "eks-runtime" && {
+      issuer   = botyard_bot_workload_identity.this[0].issuer
+      subject  = botyard_bot_workload_identity.this[0].subject
+      audience = botyard_bot_workload_identity.this[0].audience
+    } == output.workload_identity
+    error_message = "The module must register exactly the identity the pod presents, on the given bot."
+  }
+
+  assert {
+    condition     = output.bot_id == "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90" && output.workload_identity_id == "9b1d2c3e-4f50-4a6b-8c7d-8e9f0a1b2c3d"
+    error_message = "bot_id and workload_identity_id must come from the registered identity."
+  }
 }
 
 run "custom_names_change_subject" {
-  command = plan
+  command = apply
 
   variables {
     release_name               = "flatpay-ops"
@@ -91,6 +117,11 @@ run "custom_names_change_subject" {
   assert {
     condition     = yamldecode(helm_release.this.values[1]).workloadIdentity.audience == "botyard-flatpay"
     error_message = "Audience must reach the chart."
+  }
+
+  assert {
+    condition     = botyard_bot_workload_identity.this[0].subject == "system:serviceaccount:bots:flatpay-ops-runtime" && botyard_bot_workload_identity.this[0].audience == "botyard-flatpay"
+    error_message = "The registered identity must follow namespace, service account and audience."
   }
 }
 
@@ -129,7 +160,7 @@ run "refused_on_older_major" {
 }
 
 run "accepted_on_next_minor" {
-  command = plan
+  command = apply
 
   variables {
     chart_version = "2.1.0"
@@ -141,24 +172,24 @@ run "accepted_on_next_minor" {
   }
 }
 
-run "requires_bot_id" {
+run "requires_bot_slug" {
   command = plan
 
   variables {
-    bot_id = null
+    bot_slug = null
   }
 
-  expect_failures = [var.bot_id]
+  expect_failures = [var.bot_slug]
 }
 
-run "bot_id_must_be_uuid" {
+run "refuses_blank_bot_slug" {
   command = plan
 
   variables {
-    bot_id = "my-bot"
+    bot_slug = " "
   }
 
-  expect_failures = [var.bot_id]
+  expect_failures = [var.bot_slug]
 }
 
 run "refuses_reserved_audience" {
@@ -202,12 +233,12 @@ run "refuses_privileged" {
   expect_failures = [var.privilege]
 }
 
-run "warns_without_issuer" {
+run "requires_issuer" {
   command = plan
 
   variables {
     oidc_issuer_url = null
   }
 
-  expect_failures = [check.workload_identity_issuer]
+  expect_failures = [var.oidc_issuer_url]
 }

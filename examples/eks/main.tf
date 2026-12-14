@@ -77,9 +77,10 @@ module "runtime" {
     digest = var.image_digest
   }
 
-  # Taking the id from the identity, not the bot, orders the install after
-  # the registration: the pod's first token exchange then finds it.
-  bot_id          = botyard_bot_workload_identity.this.bot_id
+  # The module registers the runtime's service account on this bot
+  # (botyard_bot_workload_identity, create_before_destroy) and installs the
+  # chart after the registration.
+  bot_slug        = botyard_bot.this.slug
   oidc_issuer_url = data.aws_eks_cluster.this.identity[0].oidc[0].issuer
 
   host_policy = local.host_policy
@@ -94,21 +95,5 @@ module "runtime" {
   network_policy = {
     enabled            = true
     extra_egress_ports = var.proxy_url == null ? [] : [{ port = var.proxy_port }]
-  }
-}
-
-# Registers the runtime's service account as the bot's identity. The module
-# computes issuer, subject and audience from its inputs alone, so this does not
-# wait for the release.
-resource "botyard_bot_workload_identity" "this" {
-  bot_slug = botyard_bot.this.slug
-  issuer   = module.runtime.workload_identity.issuer
-  subject  = module.runtime.workload_identity.subject
-  audience = module.runtime.workload_identity.audience
-
-  # Every argument forces replacement. Register the new identity before
-  # revoking the old one, so a rename does not cut the running bot off.
-  lifecycle {
-    create_before_destroy = true
   }
 }

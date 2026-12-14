@@ -44,12 +44,18 @@ output "chart_values" {
 }
 
 output "workload_identity" {
-  description = "With workload identity: the `issuer`, `subject` and `audience` to register on the bot, field for field, with `botyard_bot_workload_identity`. Null in token mode. Computed from inputs only, so it is known at plan time and creates no dependency on the release."
-  value = local.workload_identity ? {
-    issuer   = var.oidc_issuer_url
-    subject  = "system:serviceaccount:${var.namespace}:${local.service_account_name}"
-    audience = var.workload_identity_audience
-  } : null
+  description = "With workload identity: the `issuer`, `subject` and `audience` the module registered on the bot, which the pod's projected token presents. Null in token mode."
+  value       = local.workload_identity ? local.workload_identity_tuple : null
+}
+
+output "workload_identity_id" {
+  description = "Id of the registered `botyard_bot_workload_identity`. Null in token mode."
+  value       = local.workload_identity ? botyard_bot_workload_identity.this[0].id : null
+}
+
+output "bot_id" {
+  description = "The bot's id, as the registered identity reports it and the chart receives it. Null in token mode."
+  value       = local.workload_identity ? botyard_bot_workload_identity.this[0].bot_id : null
 }
 
 output "egress_checklist" {

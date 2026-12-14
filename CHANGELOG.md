@@ -12,9 +12,11 @@ independent of chart versions: `chart_version` is always an input.
 - Root module that installs the `botyard-runtime-selfhosted` chart from
   `oci://ghcr.io/botyard-ai/charts` with `helm_release`, pinned to an exact
   chart version and optionally an image digest.
-- Enrollment by workload identity (default), with `issuer`, `subject` and
-  `audience` outputs for `botyard_bot_workload_identity`. Refused at plan time
-  on charts up to 2.0.335, which do not support it.
+- Enrollment by workload identity (default). The module registers the
+  runtime's identity on the bot (`bot_slug`) with
+  `botyard_bot_workload_identity`, with `create_before_destroy`, and passes
+  the bot's ID to the chart. Refused at plan time on charts up to 2.0.335,
+  which do not support it.
 - Enrollment-token fallback, from a sensitive input (stored in a module-owned
   Secret, never a Helm value) or an existing Secret.
 - Privilege modes `locked`, `sudo` and `privileged`, with runtimeClass and node
@@ -25,8 +27,8 @@ independent of chart versions: `chart_version` is always an input.
 - HTTP CONNECT proxy (URL or existing Secret), `NO_PROXY`, extra CA bundle (PEM
   or existing ConfigMap/Secret) and the chart's egress-only NetworkPolicy.
 - State volume size, storage class, existing claim and volume mode.
-- `egress_checklist`, `egress_hosts`, `status_commands` and `chart_values`
-  outputs.
+- `workload_identity`, `workload_identity_id`, `bot_id`, `egress_checklist`,
+  `egress_hosts`, `status_commands` and `chart_values` outputs.
 - `examples/eks`: a self-hosted bot on an existing EKS cluster with its
   workload identity.
 - CI: `terraform fmt`, `validate` (module and example), `tflint`,

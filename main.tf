@@ -15,6 +15,14 @@ locals {
 
   workload_identity = var.enrollment_method == "workload_identity"
 
+  # What the pod's projected token carries, field for field. From inputs only
+  # (not local.namespace), so it is known at plan time.
+  workload_identity_tuple = {
+    issuer   = var.oidc_issuer_url
+    subject  = "system:serviceaccount:${var.namespace}:${local.service_account_name}"
+    audience = var.workload_identity_audience
+  }
+
   # Pod Security admission level each privilege mode needs.
   pod_security_level = {
     locked     = "restricted"
@@ -90,7 +98,7 @@ locals {
     }
     workloadIdentity = {
       enabled  = local.workload_identity
-      botId    = local.workload_identity ? var.bot_id : ""
+      botId    = local.workload_identity ? botyard_bot_workload_identity.this[0].bot_id : ""
       audience = var.workload_identity_audience
     }
 
@@ -221,6 +229,26 @@ resource "kubernetes_config_map_v1" "extra_ca" {
   }
 }
 
+# Registers the runtime's service account as the bot's identity. The chart
+# gets bot_id from it, so the install waits for the registration and the
+# pod's first token exchange finds it.
+resource "botyard_bot_workload_identity" "this" {
+  count = local.workload_identity ? 1 : 0
+
+  bot_slug = var.bot_slug
+  issuer   = local.workload_identity_tuple.issuer
+  subject  = local.workload_identity_tuple.subject
+  audience = local.workload_identity_tuple.audience
+
+  # Every argument forces replacement, because the API has no update.
+  # Register the new identity before revoking the old one, so a rename of the
+  # namespace, service account or audience does not cut the running bot off.
+  # Hardcoded on purpose: callers cannot set lifecycle on a module's resources.
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "helm_release" "this" {
   name       = var.release_name
   namespace  = local.namespace
@@ -261,13 +289,6 @@ check "sudo_needs_sudo_image" {
       try(var.host_policy.allow_sudo, false) == true || contains(try(tolist(var.host_policy.enabled), []), "sudo_exec")
     )
     error_message = "host_policy allows sudo (allow_sudo or sudo_exec), but privilege = \"locked\" runs the image without sudo, so every sudo call will fail. Use privilege = \"sudo\" or drop sudo from the policy."
-  }
-}
-
-check "workload_identity_issuer" {
-  assert {
-    condition     = !local.workload_identity || var.oidc_issuer_url != null
-    error_message = "enrollment_method = \"workload_identity\" without oidc_issuer_url: the workload_identity output's issuer is null, so it cannot feed botyard_bot_workload_identity. Set oidc_issuer_url to the cluster's OIDC issuer."
   }
 }
 

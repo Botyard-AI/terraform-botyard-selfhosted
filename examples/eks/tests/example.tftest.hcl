@@ -1,5 +1,6 @@
-# Plans the example with every provider mocked: proves the wiring between the
-# bot, the identity and the module (and that it has no dependency cycle)
+# Applies the example with every provider mocked: proves the wiring between
+# the bot and the module, which registers the identity (and that it has no
+# dependency cycle)
 # without AWS, a cluster or a Botyard organization.
 
 mock_provider "aws" {
@@ -26,7 +27,7 @@ mock_provider "botyard" {
   }
 
   override_resource {
-    target = botyard_bot_workload_identity.this
+    target = module.runtime.botyard_bot_workload_identity.this
     values = {
       id     = "9b1d2c3e-4f50-4a6b-8c7d-8e9f0a1b2c3d"
       bot_id = "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90"
@@ -44,8 +45,12 @@ run "wiring" {
   command = apply
 
   assert {
-    condition     = botyard_bot_workload_identity.this.issuer == "https://oidc.eks.eu-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE" && botyard_bot_workload_identity.this.subject == "system:serviceaccount:botyard:botyard-runtime" && botyard_bot_workload_identity.this.audience == "botyard"
-    error_message = "The identity must be the module's workload_identity output."
+    condition = module.runtime.workload_identity == {
+      issuer   = "https://oidc.eks.eu-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
+      subject  = "system:serviceaccount:botyard:botyard-runtime"
+      audience = "botyard"
+    } && module.runtime.bot_id == "3f2c9a1e-7b4d-4e8a-9c61-0d5b2e7f8a90"
+    error_message = "The module must register the cluster's issuer and the runtime's service account on the bot."
   }
 
   assert {

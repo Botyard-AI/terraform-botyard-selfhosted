@@ -207,7 +207,7 @@ variable "priority_class_name" {
 variable "enrollment_method" {
   description = <<-EOT
     How the runtime authenticates as the bot:
-    - `workload_identity` (default): with the pod's projected Kubernetes service-account token. Nothing secret is minted or stored. Register the module's `workload_identity` output on the bot with `botyard_bot_workload_identity`. Needs `bot_id`, a public cluster OIDC issuer (EKS, GKE and AKS issuers are public even for private clusters) and a chart newer than 2.0.335.
+    - `workload_identity` (default): with the pod's projected Kubernetes service-account token. Nothing secret is minted or stored. The module registers the runtime's service account on the bot with `botyard_bot_workload_identity`, so the Botyard provider must be configured with a user's Owner key. Needs `bot_slug`, `oidc_issuer_url` (the cluster's OIDC issuer, which must be public; EKS, GKE and AKS issuers are public even for private clusters) and a chart newer than 2.0.335.
     - `token`: with a single-use enrollment token, from `enrollment_token` or an existing Secret (`enrollment_token_secret_name`). The token is spent on first start and the device key then lives on the state volume.
     A bot uses one or the other, never both: Botyard refuses a workload identity on a bot that has an enrolled device.
   EOT
@@ -236,30 +236,35 @@ variable "enrollment_method" {
   }
 }
 
-variable "bot_id" {
-  description = "The bot's id (a UUID, for example `botyard_bot.this.id`). Required with workload identity, where the runtime sends it with every token exchange."
+variable "bot_slug" {
+  description = "Slug of the self-hosted Botyard-native bot (for example `botyard_bot.this.slug`). Required with workload identity: the module registers the runtime's service account on this bot with `botyard_bot_workload_identity`. Not used with token enrollment."
   type        = string
   default     = null
 
   validation {
-    condition     = var.bot_id == null || can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.bot_id))
-    error_message = "bot_id must be the bot's id, a UUID (not its name or slug)."
+    condition     = var.bot_slug == null ? true : length(trimspace(var.bot_slug)) > 0 && trimspace(var.bot_slug) == var.bot_slug
+    error_message = "bot_slug must be the bot's slug, non-blank and without surrounding spaces."
   }
 
   validation {
-    condition     = var.enrollment_method != "workload_identity" || var.bot_id != null
-    error_message = "bot_id is required when enrollment_method = \"workload_identity\". Set it to the bot's id, for example botyard_bot.this.id."
+    condition     = var.enrollment_method != "workload_identity" || var.bot_slug != null
+    error_message = "bot_slug is required when enrollment_method = \"workload_identity\". Set it to the bot's slug, for example botyard_bot.this.slug."
   }
 }
 
 variable "oidc_issuer_url" {
-  description = "The cluster's OIDC issuer URL, passed through to the `workload_identity` output so it can feed `botyard_bot_workload_identity.issuer` unchanged. On EKS: `data.aws_eks_cluster.this.identity[0].oidc[0].issuer`. Botyard compares it exactly against the token's `iss` claim, so do not add or strip a trailing slash. Not used by the chart."
+  description = "The cluster's OIDC issuer URL, registered unchanged as the identity's `issuer`. Required with workload identity. On EKS: `data.aws_eks_cluster.this.identity[0].oidc[0].issuer`. Botyard compares it exactly against the token's `iss` claim, so do not add or strip a trailing slash. Not used by the chart."
   type        = string
   default     = null
 
   validation {
     condition     = var.oidc_issuer_url == null || can(regex("^https://[^/?#@\\s]+(/[^?#\\s]*)?$", var.oidc_issuer_url))
     error_message = "oidc_issuer_url must be an https:// URL without query, fragment or credentials."
+  }
+
+  validation {
+    condition     = var.enrollment_method != "workload_identity" || var.oidc_issuer_url != null
+    error_message = "oidc_issuer_url is required when enrollment_method = \"workload_identity\". Set it to the cluster's OIDC issuer."
   }
 }
 

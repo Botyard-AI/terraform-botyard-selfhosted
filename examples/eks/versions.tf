@@ -14,13 +14,13 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = ">= 2.36.0, < 4.0.0"
     }
-    # botyard_bot_workload_identity ships in the provider's 1.0 line, which is
-    # not on the Registry yet. Terraform never selects a pre-release for a
-    # range constraint, so to try a release candidate pin it exactly
-    # (version = "1.0.0-rc.1").
+    # No version constraint yet: the module needs botyard_bot_workload_identity
+    # (provider PR #73) and this example sets native_config.host_policy; no
+    # released provider has either (the Registry's latest is 0.9.0). Pin the
+    # first release that has both once it exists.
+    # tflint-ignore: terraform_required_providers
     botyard = {
-      source  = "botyard-ai/botyard"
-      version = "~> 1.0"
+      source = "botyard-ai/botyard"
     }
   }
 }

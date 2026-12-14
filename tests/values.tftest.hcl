@@ -4,6 +4,7 @@
 
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
+mock_provider "botyard" {}
 
 variables {
   chart_version                = "2.0.335"
