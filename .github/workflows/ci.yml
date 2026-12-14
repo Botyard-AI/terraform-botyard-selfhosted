@@ -1,0 +1,175 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # botyard_bot_workload_identity is in the Botyard provider's 1.0 line, which
+  # is not on the Registry yet. Until it is, the example is validated against
+  # a provider built from this commit of the provider repository (PR #73),
+  # served to Terraform as version 1.0.0 from a filesystem mirror. Drop the
+  # build once botyard-ai/botyard 1.0.0 is published.
+  PROVIDER_REPOSITORY: Botyard-AI/terraform-provider-botyard
+  PROVIDER_SHA: d05f8069ae5155ebf8d6587ed31922887ec8ffee
+  TRIVY_VERSION: 0.77.0
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  TERRAFORM_DOCS_VERSION: 0.25.1
+  TERRAFORM_DOCS_SHA256: 246f1a3211c9dbbed4c4af82b856dbd40acda78816ac8cdb5203c2869b659c76
+  ACTIONLINT_VERSION: 1.7.7
+  ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+
+jobs:
+  fmt:
+    name: terraform fmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+
+  test:
+    name: validate and test (Terraform ${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The module's minimum (required_version >= 1.9.0) and the latest.
+        terraform: [1.9.8, 1.17.3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the Botyard provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.PROVIDER_REPOSITORY }}
+          ref: ${{ env.PROVIDER_SHA }}
+          path: .provider-src
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .provider-src/go.mod
+          cache: false
+      - name: Build the provider into a filesystem mirror
+        run: |
+          mirror="$RUNNER_TEMP/provider-mirror"
+          dir="$mirror/registry.terraform.io/botyard-ai/botyard/1.0.0/linux_amd64"
+          mkdir -p "$dir"
+          (cd .provider-src && CGO_ENABLED=0 go build -trimpath -o "$dir/terraform-provider-botyard_v1.0.0" .)
+          rm -rf .provider-src
+          cat > "$RUNNER_TEMP/terraformrc" <<EOF
+          provider_installation {
+            filesystem_mirror {
+              path    = "$mirror"
+              include = ["registry.terraform.io/botyard-ai/botyard"]
+            }
+            direct {
+              exclude = ["registry.terraform.io/botyard-ai/botyard"]
+            }
+          }
+          EOF
+          echo "TF_CLI_CONFIG_FILE=$RUNNER_TEMP/terraformrc" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+      - name: Module
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+      - name: Example (examples/eks)
+        working-directory: examples/eks
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --init
+      - run: tflint --format compact
+      - run: tflint --chdir=examples/eks --config="$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  security:
+    name: trivy config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The trivy binary, checksum-pinned, rather than trivy-action: the
+      # action's release tags were rewritten in a supply-chain compromise.
+      - name: Install trivy
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: trivy config --exit-code 1 --severity LOW,MEDIUM,HIGH,CRITICAL .
+
+  docs:
+    name: terraform-docs drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install terraform-docs
+        run: |
+          archive="terraform-docs-v${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/terraform-docs/terraform-docs/releases/download/v${TERRAFORM_DOCS_VERSION}/${archive}"
+          echo "${TERRAFORM_DOCS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" terraform-docs
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: README is up to date
+        run: |
+          terraform-docs .
+          git diff --exit-code -- README.md || {
+            echo "::error file=README.md::README.md is out of date. Run 'terraform-docs .' and commit the result."
+            exit 1
+          }
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+      - run: '"$RUNNER_TEMP/actionlint" -color'
