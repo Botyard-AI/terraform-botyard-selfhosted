@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and fill in. No secrets belong here: AWS and Botyard
+# credentials come from the environment (BOTYARD_API_KEY, BOTYARD_ORG_ID).
+
+region        = "eu-central-1"
+cluster_name  = "my-cluster"
+bot_name      = "EKS Runtime"
+chart_version = "2.0.336"
+
+# Verified with cosign; see the module README.
+# image_digest = "sha256:..."
+
+# storage_class = "gp3-encrypted"
+
+# proxy_url  = "http://proxy.corp.example:3128"
+# no_proxy   = ".svc,.cluster.local"
+# proxy_port = 3128
