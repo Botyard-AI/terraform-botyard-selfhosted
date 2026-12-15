@@ -31,6 +31,8 @@ independent of chart versions: `chart_version` is always an input.
   `egress_hosts`, `status_commands` and `chart_values` outputs.
 - `examples/eks`: a self-hosted bot on an existing EKS cluster with its
   workload identity.
+- Requires Botyard provider `>= 1.0.0, < 2.0.0`; 1.0.0 is the first release
+  with `botyard_bot_workload_identity` and `native_config.host_policy`.
 - CI: `terraform fmt`, `validate` (module and example), `tflint`,
   `terraform test` with mocked providers on the minimum and latest Terraform,
   `trivy config`, `terraform-docs` drift and `actionlint`.
