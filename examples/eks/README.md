@@ -15,7 +15,7 @@ This example runs a Botyard bot's runtime on an existing EKS cluster, enrolled w
 - `BOTYARD_API_KEY` and `BOTYARD_ORG_ID` in the environment. The key must be:
   - a **user's Owner** key, because Botyard refuses bot keys for workload identities;
   - from an organization on Botyard's self-hosted allowlist.
-- A Botyard provider release with `botyard_bot_workload_identity` and `native_config.host_policy`. **Not released yet:** the Registry's latest is 0.9.0, which has neither, so `terraform init` resolves a provider this example cannot use. Until the release, build the provider from source and point Terraform at it with a `filesystem_mirror` (CI does this; see `.github/workflows/ci.yml`).
+- Botyard provider 1.0.0 or later, the first release with `botyard_bot_workload_identity` and `native_config.host_policy`. `terraform init` installs it from the Registry.
 - A chart newer than 2.0.335. **Not released yet:** 2.0.335 is the latest published chart and has no workload identity.
 
 ## Usage

@@ -4,7 +4,7 @@ Terraform module that runs a [Botyard](https://botyard.io) self-hosted bot runti
 
 A self-hosted bot keeps its tools, files and commands on your infrastructure. The runtime connects out to Botyard over HTTPS and WSS and listens on no port, so it needs no Service, Ingress or inbound firewall rule.
 
-> **Status: pre-release.** Nothing has been published to the Terraform Registry yet. Workload identity, the default enrollment method, needs a chart newer than 2.0.335 and a Botyard provider release with `botyard_bot_workload_identity` ([provider PR #73](https://github.com/Botyard-AI/terraform-provider-botyard/pull/73)). Neither has been released yet: the Registry's latest provider is 0.9.0. Until then the module declares the Botyard provider with no version constraint, and a lower bound is added before the first tag. Token enrollment works today on chart 2.0.335.
+> **Status: pre-release.** The module has not been published to the Terraform Registry yet. It needs Botyard provider 1.0.0 or later, which is on the Registry. Workload identity, the default enrollment method, also needs a chart newer than 2.0.335, which is not released yet. Token enrollment works today on chart 2.0.335.
 
 ## Usage
 
@@ -151,6 +151,7 @@ The cluster itself, its EBS encryption-by-default and its storage classes stay w
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0 |
+| <a name="requirement_botyard"></a> [botyard](#requirement\_botyard) | >= 1.0.0, < 2.0.0 |
 | <a name="requirement_helm"></a> [helm](#requirement\_helm) | >= 3.0.0, < 4.0.0 |
 | <a name="requirement_kubernetes"></a> [kubernetes](#requirement\_kubernetes) | >= 2.36.0, < 4.0.0 |
 
@@ -158,7 +159,7 @@ The cluster itself, its EBS encryption-by-default and its storage classes stay w
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_botyard"></a> [botyard](#provider\_botyard) | n/a |
+| <a name="provider_botyard"></a> [botyard](#provider\_botyard) | >= 1.0.0, < 2.0.0 |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | >= 3.0.0, < 4.0.0 |
 | <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | >= 2.36.0, < 4.0.0 |
 
